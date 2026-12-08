@@ -88,7 +88,7 @@ html[data-shell="popover"].is-measuring .scroll-area {
   gap: 8px;
   font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 .pop-actions { display: flex; gap: 6px; }
 .pop-mark { display: block; }
@@ -98,15 +98,15 @@ html[data-shell="popover"].is-measuring .scroll-area {
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+  transition: background-color var(--dur-fast) var(--ease-out-quint), color var(--dur-fast) var(--ease-out-quint), transform var(--dur-fast) var(--ease-out-quint);
 }
 .pop-btn:hover { background: var(--surface-2); color: var(--text); }
-.pop-btn:active { transform: scale(0.92); }
+.pop-btn:active { transform: scale(0.96); }
 .pop-btn.spinning { color: var(--accent); }
 .pop-btn:disabled { cursor: default; }
 .pop-btn:disabled:active { transform: none; }
@@ -383,14 +383,15 @@ body.is-resizing .scroll-area::-webkit-scrollbar { display: none; }
   margin: 0 5px;
   padding: 8px 9px;
   border: none;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   font: inherit;
   text-align: left;
   color: inherit;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background var(--dur-fast) var(--ease-out-quint), transform var(--dur-fast) var(--ease-out-quint);
 }
+.setup-row:active { transform: scale(0.98); }
 .setup-row + .setup-row::before {
   content: "";
   position: absolute;
@@ -412,7 +413,7 @@ body.is-resizing .scroll-area::-webkit-scrollbar { display: none; }
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: 6px;
   display: grid;
   place-items: center;
   color: var(--tint);
