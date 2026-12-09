@@ -60,6 +60,64 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Release notes are the single source of truth for both the GitHub release body
+      # and the in-app update prompt (`latest.json` -> `notes`, which the updater shows
+      # in the UpdatePill popover). Same convention as Quiet/Zoet:
+      #   1. the `## [<version>]` section of CHANGELOG.md (when the file exists), else
+      #   2. GitHub's auto-generated notes for the tag.
+      - name: build release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - "$TAG" <<'PY' > changelog-section.md
+          import pathlib, re, sys
+
+          tag = sys.argv[1]
+          ver = tag.lstrip("v")
+          changelog = pathlib.Path("CHANGELOG.md")
+          if not changelog.exists():
+              sys.exit(0)
+
+          text = changelog.read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^##\s+\[?v?{re.escape(ver)}\]?(?:\s+-.*)?\s*$",
+              re.MULTILINE,
+          )
+          match = pattern.search(text)
+          if not match:
+              sys.exit(0)
+
+          start = match.end()
+          next_heading = re.search(r"^##\s+", text[start:], re.MULTILINE)
+          body = text[start : start + next_heading.start()] if next_heading else text[start:]
+          print(body.strip())
+          PY
+
+          if [ -s changelog-section.md ]; then
+            echo "Using CHANGELOG.md section for ${TAG}"
+            cp changelog-section.md release-notes.md
+          else
+            echo "No CHANGELOG.md section for ${TAG}; falling back to GitHub generated notes"
+            # `gh api` prints the JSON error body on 4xx even though it fails, and
+            # `--jq '.body'` then emits that whole object, so `> file` would leave a
+            # NON-empty file holding `{"message":"Not Found",...}`. Only accept the
+            # output when the call succeeds and produces content; otherwise fall back
+            # (empty here) so the release never ships an error blob as its notes.
+            if gh api "repos/${GH_REPO}/releases/generate-notes" \
+                 -f tag_name="${TAG}" \
+                 --jq '.body' > release-notes.tmp 2>/dev/null && [ -s release-notes.tmp ]; then
+              mv release-notes.tmp release-notes.md
+            else
+              rm -f release-notes.tmp
+              : > release-notes.md
+            fi
+          fi
+
+          echo "--- release notes ---"
+          head -c 400 release-notes.md; echo
+
       - name: generate signed update manifest
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -73,6 +131,7 @@ jobs:
             --bundle-id com.abcdlsj.gauge \
             --bundle-name Gauge.app \
             --min-os 13.0 \
+            --notes-file release-notes.md \
             --out-dir dist \
             --asset "darwin-universal=dist/Gauge-${version}-macos-universal.zip"
       - name: checksums
@@ -84,9 +143,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
           else
             gh release create "$GITHUB_REF_NAME" dist/* \
               --title "Gauge $version" \
-              --generate-notes \
+              --notes-file release-notes.md \
               --verify-tag
           fi
