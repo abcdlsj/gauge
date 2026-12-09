@@ -139,6 +139,9 @@ html[data-shell="popover"].is-measuring .scroll-area {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
+.upd-pill svg { flex-shrink: 0; }
+.upd-pill-spin { animation: upd-pill-spin 0.9s linear infinite; }
+@keyframes upd-pill-spin { to { transform: rotate(360deg); } }
 
 /* ---------- sources ---------- */
 
@@ -296,7 +299,11 @@ body.is-resizing .scroll-area::-webkit-scrollbar { display: none; }
   font-size: 10.5px;
   color: var(--faint);
 }
-.win-reset .clock { opacity: 0.75; }
+.win-reset .clock {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.75;
+}
 .win-reset b { font-weight: 500; }
 .win-reset b.soon { color: var(--warn); }
 .win-pct {

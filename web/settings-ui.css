@@ -1286,6 +1286,17 @@ textarea.sx-input {
 }
 .sx-disclosure summary::-webkit-details-marker { display: none; }
 .sx-disclosure summary:hover { color: var(--sx-ink); }
+.sx-disclosure-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.sx-disclosure-chevron {
+  transition: transform 0.16s ease;
+}
+.sx-disclosure[open] .sx-disclosure-chevron {
+  transform: rotate(180deg);
+}
 .sx-code {
   margin: 7px 0 0;
   padding: 9px 10px;

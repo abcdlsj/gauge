@@ -183,7 +183,7 @@ function renderWindow(series) {
     <div class="win">
       <div class="win-top">
         <span class="win-name">${esc(series.label || 'current')}</span>
-        <span class="win-reset"><span class="clock">◷</span>${reset}</span>
+        <span class="win-reset"><span class="clock" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="4.5"/><path d="M6 3.5V6l1.75 1.25"/></svg></span>${reset}</span>
         <span class="win-pct ${tone === 'ok' ? '' : tone}">${fmtNumber(series.remaining, unit)}<i>${unit === '%' ? '% left' : esc(unit)}</i></span>
       </div>
       ${meter(pct, tone)}
@@ -897,21 +897,30 @@ function renderUpdatePill(u) {
   pill.classList.toggle('is-ready', state === 'ready_to_restart');
   pill.disabled = busy;
 
+  const svgArrowDown = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.25v7.5M3 6.75 6 9.75l3-3"/></svg>';
+  const svgArrowUp = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.75v-7.5M3 5.25 6 2.25l3 3"/></svg>';
+  const svgRefresh = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.75 6A3.75 3.75 0 1 1 8.65 3.35"/><path d="M9.75 1.75V4h-2.25"/></svg>';
+  const svgRefreshSpin = '<svg class="upd-pill-spin" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.75 6A3.75 3.75 0 1 1 8.65 3.35"/><path d="M9.75 1.75V4h-2.25"/></svg>';
+  const svgAlert = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="4.5"/><path d="M6 3.75v2.5"/><circle cx="6" cy="8.25" r="0.5" fill="currentColor" stroke="none"/></svg>';
+
   if (state === 'downloading') {
     const pct = Math.max(0, Math.min(99, Number(u.progress) || 0));
-    pill.textContent = `↓ ${pct}%`;
+    pill.innerHTML = `${svgArrowDown}<span>${pct}%</span>`;
     pill.title = `Downloading v${u.latest} (${pct}%)`;
   } else if (state === 'verifying') {
-    pill.textContent = '↓ 99%';
+    pill.innerHTML = `${svgArrowDown}<span>99%</span>`;
     pill.title = `Verifying signature for v${u.latest}…`;
   } else if (state === 'ready_to_restart') {
-    pill.textContent = `↻ ${u.latest}`;
+    pill.innerHTML = `${svgRefresh}<span>${esc(u.latest)}</span>`;
     pill.title = `v${u.latest} ready — click to restart cleanly`;
   } else if (state === 'installing') {
-    pill.textContent = 'restarting…';
+    pill.innerHTML = `${svgRefreshSpin}<span>restarting…</span>`;
     pill.title = `Installing v${u.latest} and restarting…`;
+  } else if (state === 'error') {
+    pill.innerHTML = `${svgAlert}<span>${esc(u.latest)}</span>`;
+    pill.title = u.error ? `Update failed: ${u.error} — click to retry` : 'Update failed — click to retry';
   } else {
-    pill.textContent = `↑ ${u.latest}`;
+    pill.innerHTML = `${svgArrowUp}<span>${esc(u.latest)}</span>`;
     pill.title = u.can_apply
       ? `Update to v${u.latest} — click to download & restart`
       : `v${u.latest} available — click to open GitHub release`;

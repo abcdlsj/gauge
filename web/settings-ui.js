@@ -721,8 +721,8 @@
                 ${sub ? `<span class="sx-help">${esc(sub)}</span>` : ''}
               </span>
               <span class="sx-order-btns">
-                <button class="sx-order-btn" type="button" data-move-group="${esc(g.id)}" data-dir="-1" title="Move up" aria-label="Move ${esc(title)} up"${idx === 0 ? ' disabled' : ''}>↑</button>
-                <button class="sx-order-btn" type="button" data-move-group="${esc(g.id)}" data-dir="1" title="Move down" aria-label="Move ${esc(title)} down"${idx === groups.length - 1 ? ' disabled' : ''}>↓</button>
+                <button class="sx-order-btn" type="button" data-move-group="${esc(g.id)}" data-dir="-1" title="Move up" aria-label="Move ${esc(title)} up"${idx === 0 ? ' disabled' : ''}><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5v-7M3 5.25 6 2.25l3 3"/></svg></button>
+                <button class="sx-order-btn" type="button" data-move-group="${esc(g.id)}" data-dir="1" title="Move down" aria-label="Move ${esc(title)} down"${idx === groups.length - 1 ? ' disabled' : ''}><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5v7M3 6.75 6 9.75l3-3"/></svg></button>
               </span>
               ${visSwitch('group', g.id, !g.hidden, `Show ${title} on Home`)}
             </div>`;
@@ -912,7 +912,7 @@
             <span class="sx-card-sub">POSTs JSON when a subscription changes status or runs low.</span>
             ${whBody}
             <details class="sx-disclosure">
-              <summary><span>Payload format</span><span>JSON ▾</span></summary>
+              <summary><span>Payload format</span><span class="sx-disclosure-meta">JSON <svg class="sx-disclosure-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg></span></summary>
               <pre class="sx-code">{
   "text": "Gauge · antigravity: Claude &amp; GPT at 12%",
   "provider": "antigravity",
@@ -1125,8 +1125,8 @@
           : '<span class="sx-card-dot"></span>';
         const orderCtl = reorderCards ? `
           <span class="sx-order-btns">
-            <button class="sx-order-btn" type="button" data-move-item="${esc(it.id)}" data-group-id="${esc(g.id)}" data-dir="-1" title="Move up" aria-label="Move ${esc(it.label)} up"${idx === 0 ? ' disabled' : ''}>↑</button>
-            <button class="sx-order-btn" type="button" data-move-item="${esc(it.id)}" data-group-id="${esc(g.id)}" data-dir="1" title="Move down" aria-label="Move ${esc(it.label)} down"${idx === items.length - 1 ? ' disabled' : ''}>↓</button>
+            <button class="sx-order-btn" type="button" data-move-item="${esc(it.id)}" data-group-id="${esc(g.id)}" data-dir="-1" title="Move up" aria-label="Move ${esc(it.label)} up"${idx === 0 ? ' disabled' : ''}><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5v-7M3 5.25 6 2.25l3 3"/></svg></button>
+            <button class="sx-order-btn" type="button" data-move-item="${esc(it.id)}" data-group-id="${esc(g.id)}" data-dir="1" title="Move down" aria-label="Move ${esc(it.label)} down"${idx === items.length - 1 ? ' disabled' : ''}><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5v7M3 6.75 6 9.75l3-3"/></svg></button>
           </span>` : info.right;
 
         return `
