@@ -183,7 +183,7 @@ func New(cfg Config) *Manager {
 
 	manifestURL := strings.TrimSpace(cfg.ManifestURL)
 	allowLocalhost := manifestURL != ""
-	if envURL := strings.TrimSpace(os.Getenv("GAUGE_UPDATE_MANIFEST_URL")); envURL != "" {
+	if envURL := readTestEnv("GAUGE_UPDATE_MANIFEST_URL"); envURL != "" {
 		manifestURL = envURL
 		allowLocalhost = true
 	}
@@ -192,7 +192,7 @@ func New(cfg Config) *Manager {
 	}
 
 	pubKeyB64 := strings.TrimSpace(cfg.PublicKeyB64)
-	if envKey := strings.TrimSpace(os.Getenv("GAUGE_UPDATE_TEST_PUBKEY")); envKey != "" {
+	if envKey := readTestEnv("GAUGE_UPDATE_TEST_PUBKEY"); envKey != "" {
 		pubKeyB64 = envKey
 	}
 	if pubKeyB64 == "" {
@@ -244,7 +244,7 @@ func New(cfg Config) *Manager {
 	handoffPath := filepath.Join(dataDir, "update-handoff.json")
 
 	rawVer := strings.TrimSpace(cfg.CurrentVersion)
-	if override := strings.TrimSpace(os.Getenv("GAUGE_UPDATE_CURRENT_VERSION")); override != "" {
+	if override := readTestEnv("GAUGE_UPDATE_CURRENT_VERSION"); override != "" {
 		rawVer = override
 	}
 	ver, valid := parseSemver(rawVer)
