@@ -55,13 +55,15 @@ tidy:
 # so packaging/Info.plist does not need a bump on every release.
 app: $(APPICON)
 	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
-	CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
+	MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 CGO_CFLAGS="-mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0" GOARCH=arm64 go build -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
 		-o "$(APP)/Contents/MacOS/Gauge.arm64" ./cmd/gauge
-	CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
+	MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 CGO_CFLAGS="-mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0" GOARCH=amd64 go build -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
 		-o "$(APP)/Contents/MacOS/Gauge.amd64" ./cmd/gauge
 	@lipo -create -output "$(APP)/Contents/MacOS/Gauge" \
 		"$(APP)/Contents/MacOS/Gauge.arm64" "$(APP)/Contents/MacOS/Gauge.amd64"
 	@rm -f "$(APP)/Contents/MacOS/Gauge.arm64" "$(APP)/Contents/MacOS/Gauge.amd64"
+	@test "$$(vtool -show-build "$(APP)/Contents/MacOS/Gauge" | grep -c "minos 13.0")" -eq 2 || \
+		{ echo "error: expected both slices to have minos 13.0"; vtool -show-build "$(APP)/Contents/MacOS/Gauge"; exit 1; }
 	@cp packaging/Info.plist "$(APP)/Contents/Info.plist"
 	@/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(SEMVER)" \
 		-c "Set :CFBundleVersion $(BUILDNUM)" \

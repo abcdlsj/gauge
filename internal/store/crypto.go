@@ -26,10 +26,17 @@ func LoadKey(path string) ([]byte, error) {
 		sum := sha256.Sum256([]byte(env))
 		return sum[:], nil
 	}
-	if raw, err := os.ReadFile(path); err == nil && len(raw) >= 32 {
-		key := make([]byte, 32)
-		copy(key, raw)
-		return key, nil
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		if len(raw) >= 32 {
+			key := make([]byte, 32)
+			copy(key, raw)
+			return key, nil
+		}
+		return nil, fmt.Errorf("read key %s: expected at least 32 bytes, got %d", path, len(raw))
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read key %s: %w", path, err)
 	}
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {
