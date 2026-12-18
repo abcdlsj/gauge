@@ -200,6 +200,14 @@ func main() {
 		HideOnFocusLost: true,
 		URL:             "/popover",
 		Mac: application.MacWindow{
+			// Use a non-activating floating NSPanel so the menubar popover can
+			// appear directly above macOS native fullscreen Spaces (e.g. fullscreen
+			// Chrome) without switching Spaces or getting trapped on the Desktop Space.
+			WindowClass: application.MacWindowClassPanel,
+			PanelPreferences: application.MacPanelPreferences{
+				NonActivating: true,
+				FloatingPanel: true,
+			},
 			WindowLevel: application.MacWindowLevelPopUpMenu,
 			// Deliberately omit Stationary: combining Stationary with CanJoinAllSpaces
 			// on an ordered-out window can cause SkyLight to pin its CGWindowID to a

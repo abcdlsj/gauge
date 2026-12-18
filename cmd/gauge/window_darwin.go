@@ -229,6 +229,12 @@ static BOOL gaugePullPopoverOnScreenIfNeeded(NSWindow *window) {
 	return healed;
 }
 
+static BOOL gaugeIsNonActivatingPanel(NSWindow *window) {
+	return window != nil &&
+		[window isKindOfClass:[NSPanel class]] &&
+		([window styleMask] & NSWindowStyleMaskNonactivatingPanel) != 0;
+}
+
 // Forces SkyLight to detach a stale CGWindowID Space binding by cycling through
 // MoveToActiveSpace (mutually exclusive with CanJoinAllSpaces) and restoring the
 // canonical popover collectionBehavior.
@@ -243,7 +249,11 @@ static void gaugeRebindPopoverToActiveSpace(NSWindow *window) {
 	[window setCollectionBehavior:rebind];
 	[window orderOut:nil];
 	[window orderFrontRegardless];
-	[window makeKeyAndOrderFront:nil];
+	if (gaugeIsNonActivatingPanel(window)) {
+		[window makeKeyWindow];
+	} else {
+		[window makeKeyAndOrderFront:nil];
+	}
 	[window setCollectionBehavior:desired];
 	[window invalidateShadow];
 }
@@ -272,6 +282,21 @@ static int gaugeEnforcePopoverWindowProperties(NSWindow *window, BOOL invalidate
 	if ([window collectionBehavior] != desired) {
 		[window setCollectionBehavior:desired];
 		changed = YES;
+	}
+	if ([window level] != NSPopUpMenuWindowLevel) {
+		[window setLevel:NSPopUpMenuWindowLevel];
+		changed = YES;
+	}
+	if ([window isKindOfClass:[NSPanel class]]) {
+		NSPanel *panel = (NSPanel *)window;
+		if (![panel isFloatingPanel]) {
+			[panel setFloatingPanel:YES];
+			changed = YES;
+		}
+		if ([panel hidesOnDeactivate]) {
+			[panel setHidesOnDeactivate:NO];
+			changed = YES;
+		}
 	}
 	if ([window animationBehavior] != NSWindowAnimationBehaviorNone) {
 		[window setAnimationBehavior:NSWindowAnimationBehaviorNone];
@@ -322,6 +347,19 @@ static void gaugeActivateApp(void) {
 	}
 }
 
+static void gaugePresentPopoverWindow(NSWindow *window) {
+	if (!window) {
+		return;
+	}
+	if (gaugeIsNonActivatingPanel(window)) {
+		[window orderFrontRegardless];
+		[window makeKeyWindow];
+		return;
+	}
+	gaugeActivateApp();
+	[window makeKeyAndOrderFront:nil];
+}
+
 static BOOL gaugeShouldSkipActivation(BOOL isVisible, BOOL appActive, BOOL winKey) {
 	return !isVisible || (appActive && winKey);
 }
@@ -339,7 +377,9 @@ static int gaugeSelfHealVisiblePopover(NSWindow *window) {
 	BOOL moved = gaugePullPopoverOnScreenIfNeeded(window);
 	BOOL rebound = NO;
 	if ([window respondsToSelector:@selector(isOnActiveSpace)] && ![window isOnActiveSpace]) {
-		gaugeActivateApp();
+		if (!gaugeIsNonActivatingPanel(window)) {
+			gaugeActivateApp();
+		}
 		gaugeRebindPopoverToActiveSpace(window);
 		rebound = YES;
 	}
@@ -356,8 +396,9 @@ static int gaugeHealVisiblePopover(void *nsWindowPtr) {
 	}
 }
 
-// Activates the accessory app using macOS 14+ Cooperative Activation (with legacy fallback)
-// and orders the popover front cleanly, self-healing off-screen or stale-Space frames.
+// Orders the popover front cleanly, self-healing off-screen or stale-Space frames.
+// For a non-activating NSPanel, orders front and makes key without activating NSApp
+// so the popover floats directly above native fullscreen Spaces without switching.
 static int gaugeActivatePopover(void *nsWindowPtr) {
 	if (!nsWindowPtr || ![NSThread isMainThread]) {
 		return 0;
@@ -370,11 +411,14 @@ static int gaugeActivatePopover(void *nsWindowPtr) {
 		gaugeEnforcePopoverWindowProperties(window, NO);
 		BOOL moved = gaugePullPopoverOnScreenIfNeeded(window);
 		BOOL onActiveSpace = ![window respondsToSelector:@selector(isOnActiveSpace)] || [window isOnActiveSpace];
-		if ([window isVisible] && [NSApp isActive] && [window isKeyWindow] && onActiveSpace && !moved) {
+		BOOL nonActivating = gaugeIsNonActivatingPanel(window);
+		BOOL alreadyFocused = nonActivating
+			? ([window isVisible] && [window isKeyWindow])
+			: ([window isVisible] && [NSApp isActive] && [window isKeyWindow]);
+		if (alreadyFocused && onActiveSpace && !moved) {
 			return 0;
 		}
-		gaugeActivateApp();
-		[window makeKeyAndOrderFront:nil];
+		gaugePresentPopoverWindow(window);
 		if (gaugeWindowNeedsSpaceRebind(window)) {
 			gaugeRebindPopoverToActiveSpace(window);
 		}
@@ -392,11 +436,13 @@ static int gaugeActivatePopoverIfVisible(void *nsWindowPtr) {
 			return 0;
 		}
 		BOOL healed = gaugeSelfHealVisiblePopover(window) != 0;
-		if (!healed && gaugeShouldSkipActivation([window isVisible], [NSApp isActive], [window isKeyWindow])) {
+		BOOL skip = gaugeIsNonActivatingPanel(window)
+			? [window isKeyWindow]
+			: gaugeShouldSkipActivation([window isVisible], [NSApp isActive], [window isKeyWindow]);
+		if (!healed && skip) {
 			return 0;
 		}
-		gaugeActivateApp();
-		[window makeKeyAndOrderFront:nil];
+		gaugePresentPopoverWindow(window);
 		if (gaugeWindowNeedsSpaceRebind(window)) {
 			gaugeRebindPopoverToActiveSpace(window);
 		}
