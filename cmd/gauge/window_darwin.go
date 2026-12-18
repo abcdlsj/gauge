@@ -8,6 +8,7 @@ package main
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <math.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -106,11 +107,158 @@ static int gaugeDisableWebViewOverscroll(WKWebView *webView) {
 	return applied;
 }
 
+// Deliberately omits Stationary: combining Stationary with CanJoinAllSpaces on
+// an ordered-out window can cause SkyLight to pin its CGWindowID to a stale Space
+// across sleep/wake or Mission Control Space churn.
 static NSWindowCollectionBehavior gaugePopoverCollectionBehavior(void) {
 	return NSWindowCollectionBehaviorCanJoinAllSpaces |
 		NSWindowCollectionBehaviorFullScreenAuxiliary |
-		NSWindowCollectionBehaviorStationary |
 		NSWindowCollectionBehaviorIgnoresCycle;
+}
+
+static BOOL gaugePointInRectInclusive(NSPoint pt, NSRect rect) {
+	return pt.x >= NSMinX(rect) && pt.x <= NSMaxX(rect) &&
+		pt.y >= NSMinY(rect) && pt.y <= NSMaxY(rect);
+}
+
+// Checks whether a popover frame has sufficient visible overlap with any connected
+// screen's visibleFrame. If not (e.g. disconnected external monitor or stale frame
+// after sleep/wake), returns a healed frame anchored beneath the menu bar on the
+// cursor's screen (or screens[0] fallback).
+static NSRect gaugeHealFrameForScreens(
+	NSRect frame,
+	const NSRect *screenFrames,
+	const NSRect *visibleFrames,
+	int count,
+	NSPoint cursor,
+	BOOL *healedOut
+) {
+	if (healedOut) {
+		*healedOut = NO;
+	}
+	if (count <= 0 || !screenFrames || !visibleFrames) {
+		return frame;
+	}
+
+	CGFloat minVisW = fmin(48.0, fmax(1.0, frame.size.width));
+	CGFloat minVisH = fmin(48.0, fmax(1.0, frame.size.height));
+	for (int i = 0; i < count; i++) {
+		NSRect inter = NSIntersectionRect(frame, visibleFrames[i]);
+		if (inter.size.width >= minVisW && inter.size.height >= minVisH) {
+			return frame;
+		}
+	}
+
+	int targetIdx = 0;
+	for (int i = 0; i < count; i++) {
+		if (gaugePointInRectInclusive(cursor, screenFrames[i])) {
+			targetIdx = i;
+			break;
+		}
+	}
+
+	NSRect vis = visibleFrames[targetIdx];
+	CGFloat w = fmin(frame.size.width, vis.size.width);
+	CGFloat h = fmin(frame.size.height, vis.size.height);
+
+	CGFloat marginX = 8.0;
+	CGFloat minX = NSMinX(vis) + marginX;
+	CGFloat maxX = NSMaxX(vis) - w - marginX;
+	CGFloat x;
+	if (maxX < minX) {
+		x = NSMinX(vis);
+	} else {
+		x = round(cursor.x - w * 0.5);
+		if (x < minX) x = minX;
+		if (x > maxX) x = maxX;
+	}
+
+	CGFloat topOffset = 6.0;
+	CGFloat marginBottom = 8.0;
+	CGFloat minY = NSMinY(vis) + marginBottom;
+	CGFloat maxY = NSMaxY(vis) - h - topOffset;
+	CGFloat y;
+	if (maxY < minY) {
+		y = NSMinY(vis);
+	} else {
+		y = round(maxY);
+	}
+
+	if (healedOut) {
+		*healedOut = YES;
+	}
+	return NSMakeRect(x, y, w, h);
+}
+
+static BOOL gaugePullPopoverOnScreenIfNeeded(NSWindow *window) {
+	if (!window) {
+		return NO;
+	}
+	NSArray<NSScreen *> *screens = [NSScreen screens];
+	NSUInteger n = [screens count];
+	if (n == 0) {
+		return NO;
+	}
+	NSRect *screenFrames = (NSRect *)calloc(n, sizeof(NSRect));
+	NSRect *visibleFrames = (NSRect *)calloc(n, sizeof(NSRect));
+	if (!screenFrames || !visibleFrames) {
+		free(screenFrames);
+		free(visibleFrames);
+		return NO;
+	}
+	for (NSUInteger i = 0; i < n; i++) {
+		NSScreen *s = screens[i];
+		screenFrames[i] = [s frame];
+		visibleFrames[i] = [s visibleFrame];
+	}
+	BOOL healed = NO;
+	NSRect nextFrame = gaugeHealFrameForScreens(
+		[window frame],
+		screenFrames,
+		visibleFrames,
+		(int)n,
+		[NSEvent mouseLocation],
+		&healed
+	);
+	free(screenFrames);
+	free(visibleFrames);
+	if (healed) {
+		[window setFrame:nextFrame display:YES animate:NO];
+		[window invalidateShadow];
+	}
+	return healed;
+}
+
+// Forces SkyLight to detach a stale CGWindowID Space binding by cycling through
+// MoveToActiveSpace (mutually exclusive with CanJoinAllSpaces) and restoring the
+// canonical popover collectionBehavior.
+static void gaugeRebindPopoverToActiveSpace(NSWindow *window) {
+	if (!window) {
+		return;
+	}
+	NSWindowCollectionBehavior desired = gaugePopoverCollectionBehavior();
+	NSWindowCollectionBehavior rebind =
+		(desired & ~NSWindowCollectionBehaviorCanJoinAllSpaces) |
+		NSWindowCollectionBehaviorMoveToActiveSpace;
+	[window setCollectionBehavior:rebind];
+	[window orderOut:nil];
+	[window orderFrontRegardless];
+	[window makeKeyAndOrderFront:nil];
+	[window setCollectionBehavior:desired];
+	[window invalidateShadow];
+}
+
+static BOOL gaugeWindowNeedsSpaceRebind(NSWindow *window) {
+	if (!window) {
+		return NO;
+	}
+	if (![window isVisible]) {
+		return YES;
+	}
+	if ([window respondsToSelector:@selector(isOnActiveSpace)] && ![window isOnActiveSpace]) {
+		return YES;
+	}
+	return NO;
 }
 
 // Enforces fullscreen-space overlay behavior and disables DocumentWindow
@@ -178,20 +326,58 @@ static BOOL gaugeShouldSkipActivation(BOOL isVisible, BOOL appActive, BOOL winKe
 	return !isVisible || (appActive && winKey);
 }
 
+// Self-heals an already-visible popover that drifted off connected displays or
+// remained pinned to an inactive Space after long uptime / display sleep-wake.
+static int gaugeSelfHealVisiblePopover(NSWindow *window) {
+	if (!window || ![window isVisible]) {
+		return 0;
+	}
+	if ([NSApp isHidden]) {
+		[NSApp unhideWithoutActivation];
+	}
+	gaugeEnforcePopoverWindowProperties(window, NO);
+	BOOL moved = gaugePullPopoverOnScreenIfNeeded(window);
+	BOOL rebound = NO;
+	if ([window respondsToSelector:@selector(isOnActiveSpace)] && ![window isOnActiveSpace]) {
+		gaugeActivateApp();
+		gaugeRebindPopoverToActiveSpace(window);
+		rebound = YES;
+	}
+	return (moved || rebound) ? 1 : 0;
+}
+
+static int gaugeHealVisiblePopover(void *nsWindowPtr) {
+	if (!nsWindowPtr || ![NSThread isMainThread]) {
+		return 0;
+	}
+	@autoreleasepool {
+		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
+		return gaugeSelfHealVisiblePopover(window);
+	}
+}
+
 // Activates the accessory app using macOS 14+ Cooperative Activation (with legacy fallback)
-// and orders the popover front cleanly.
+// and orders the popover front cleanly, self-healing off-screen or stale-Space frames.
 static int gaugeActivatePopover(void *nsWindowPtr) {
 	if (!nsWindowPtr || ![NSThread isMainThread]) {
 		return 0;
 	}
 	@autoreleasepool {
 		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
+		if ([NSApp isHidden]) {
+			[NSApp unhideWithoutActivation];
+		}
 		gaugeEnforcePopoverWindowProperties(window, NO);
-		if ([window isVisible] && [NSApp isActive] && [window isKeyWindow]) {
+		BOOL moved = gaugePullPopoverOnScreenIfNeeded(window);
+		BOOL onActiveSpace = ![window respondsToSelector:@selector(isOnActiveSpace)] || [window isOnActiveSpace];
+		if ([window isVisible] && [NSApp isActive] && [window isKeyWindow] && onActiveSpace && !moved) {
 			return 0;
 		}
 		gaugeActivateApp();
 		[window makeKeyAndOrderFront:nil];
+		if (gaugeWindowNeedsSpaceRebind(window)) {
+			gaugeRebindPopoverToActiveSpace(window);
+		}
 		return 1;
 	}
 }
@@ -202,11 +388,18 @@ static int gaugeActivatePopoverIfVisible(void *nsWindowPtr) {
 	}
 	@autoreleasepool {
 		NSWindow *window = (__bridge NSWindow *)nsWindowPtr;
-		if (gaugeShouldSkipActivation([window isVisible], [NSApp isActive], [window isKeyWindow])) {
+		if (![window isVisible]) {
+			return 0;
+		}
+		BOOL healed = gaugeSelfHealVisiblePopover(window) != 0;
+		if (!healed && gaugeShouldSkipActivation([window isVisible], [NSApp isActive], [window isKeyWindow])) {
 			return 0;
 		}
 		gaugeActivateApp();
 		[window makeKeyAndOrderFront:nil];
+		if (gaugeWindowNeedsSpaceRebind(window)) {
+			gaugeRebindPopoverToActiveSpace(window);
+		}
 		return 1;
 	}
 }
@@ -329,6 +522,46 @@ static void gaugeProbePopoverWindowProperties(
 static int gaugeProbeShouldSkipActivation(int isVisible, int appActive, int winKey) {
 	return gaugeShouldSkipActivation(isVisible != 0, appActive != 0, winKey != 0) ? 1 : 0;
 }
+
+static void gaugeProbeHealFrame(
+	double fx, double fy, double fw, double fh,
+	const double *screenRects, const double *visibleRects, int count,
+	double cx, double cy,
+	double *outX, double *outY, double *outW, double *outH, int *healedOut
+) {
+	NSRect *sf = count > 0 ? (NSRect *)calloc((size_t)count, sizeof(NSRect)) : NULL;
+	NSRect *vf = count > 0 ? (NSRect *)calloc((size_t)count, sizeof(NSRect)) : NULL;
+	for (int i = 0; i < count; i++) {
+		sf[i] = NSMakeRect(screenRects[i*4], screenRects[i*4+1], screenRects[i*4+2], screenRects[i*4+3]);
+		vf[i] = NSMakeRect(visibleRects[i*4], visibleRects[i*4+1], visibleRects[i*4+2], visibleRects[i*4+3]);
+	}
+	BOOL healed = NO;
+	NSRect res = gaugeHealFrameForScreens(NSMakeRect(fx, fy, fw, fh), sf, vf, count, NSMakePoint(cx, cy), &healed);
+	free(sf);
+	free(vf);
+	*outX = res.origin.x;
+	*outY = res.origin.y;
+	*outW = res.size.width;
+	*outH = res.size.height;
+	*healedOut = healed ? 1 : 0;
+}
+
+static void gaugeProbeSpaceRebindPreservesBehavior(int *okOut, int *hasStationaryOut) {
+	@autoreleasepool {
+		NSWindow *w = [[NSWindow alloc]
+			initWithContentRect:NSMakeRect(0, 0, 372, 480)
+			styleMask:NSWindowStyleMaskBorderless
+			backing:NSBackingStoreBuffered
+			defer:NO];
+		gaugeEnforcePopoverWindowProperties(w, NO);
+		gaugeRebindPopoverToActiveSpace(w);
+		NSWindowCollectionBehavior cb = [w collectionBehavior];
+		*okOut = (cb == gaugePopoverCollectionBehavior()) ? 1 : 0;
+		*hasStationaryOut = ((cb & NSWindowCollectionBehaviorStationary) != 0) ? 1 : 0;
+		[w orderOut:nil];
+		[w release];
+	}
+}
 */
 import "C"
 
@@ -369,6 +602,13 @@ func activateNativePopoverIfVisible(nativeWindow unsafe.Pointer) bool {
 		return false
 	}
 	return C.gaugeActivatePopoverIfVisible(nativeWindow) != 0
+}
+
+func healVisibleNativePopover(nativeWindow unsafe.Pointer) bool {
+	if nativeWindow == nil {
+		return false
+	}
+	return C.gaugeHealVisiblePopover(nativeWindow) != 0
 }
 
 func probeHighRefreshRateToggle() (before, after int, ok bool) {
@@ -436,6 +676,47 @@ func probeShouldSkipActivation(isVisible, appActive, winKey bool) bool {
 	return C.gaugeProbeShouldSkipActivation(b2i(isVisible), b2i(appActive), b2i(winKey)) != 0
 }
 
+type rect4 struct {
+	x, y, w, h float64
+}
+
+func probeHealFrame(frame rect4, screens, visibles []rect4, cursorX, cursorY float64) (rect4, bool) {
+	n := len(screens)
+	var sFlat, vFlat []C.double
+	var sPtr, vPtr *C.double
+	if n > 0 {
+		sFlat = make([]C.double, n*4)
+		vFlat = make([]C.double, n*4)
+		for i := 0; i < n; i++ {
+			sFlat[i*4+0] = C.double(screens[i].x)
+			sFlat[i*4+1] = C.double(screens[i].y)
+			sFlat[i*4+2] = C.double(screens[i].w)
+			sFlat[i*4+3] = C.double(screens[i].h)
+			vFlat[i*4+0] = C.double(visibles[i].x)
+			vFlat[i*4+1] = C.double(visibles[i].y)
+			vFlat[i*4+2] = C.double(visibles[i].w)
+			vFlat[i*4+3] = C.double(visibles[i].h)
+		}
+		sPtr = &sFlat[0]
+		vPtr = &vFlat[0]
+	}
+	var ox, oy, ow, oh C.double
+	var healed C.int
+	C.gaugeProbeHealFrame(
+		C.double(frame.x), C.double(frame.y), C.double(frame.w), C.double(frame.h),
+		sPtr, vPtr, C.int(n),
+		C.double(cursorX), C.double(cursorY),
+		&ox, &oy, &ow, &oh, &healed,
+	)
+	return rect4{float64(ox), float64(oy), float64(ow), float64(oh)}, healed != 0
+}
+
+func probeSpaceRebindPreservesBehavior() (ok, hasStationary bool) {
+	var okC, statC C.int
+	C.gaugeProbeSpaceRebindPreservesBehavior(&okC, &statC)
+	return okC != 0, statC != 0
+}
+
 func attachPopoverWebViewConfig(app *application.App, popover *application.WebviewWindow) func() {
 	var done atomic.Bool
 	applyNow := func() {
@@ -462,7 +743,12 @@ func attachPopoverWebViewConfig(app *application.App, popover *application.Webvi
 		tryConfigure()
 	})
 	popover.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
-		tryConfigure()
+		application.InvokeAsync(func() {
+			applyNow()
+			if popover != nil {
+				healVisibleNativePopover(popover.NativeWindow())
+			}
+		})
 	})
 	return applyNow
 }

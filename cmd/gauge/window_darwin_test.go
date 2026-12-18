@@ -121,8 +121,8 @@ func TestPopoverWindowPropertiesAndShortCircuit(t *testing.T) {
 	if !res.hasFullScreen {
 		t.Fatal("expected popover collectionBehavior to include FullScreenAuxiliary without FullScreenPrimary")
 	}
-	if !res.hasStationary {
-		t.Fatal("expected popover collectionBehavior to include Stationary")
+	if res.hasStationary {
+		t.Fatal("expected popover collectionBehavior to omit Stationary (prevents SkyLight stale-Space pinning)")
 	}
 	if !res.hasIgnoreCycle {
 		t.Fatal("expected popover collectionBehavior to include IgnoresCycle")
@@ -149,5 +149,75 @@ func TestPopoverWindowPropertiesAndShortCircuit(t *testing.T) {
 		if got := probeShouldSkipActivation(tc.isVisible, tc.appActive, tc.winKey); got != tc.wantSkip {
 			t.Fatalf("%s: shouldSkipActivation(%v,%v,%v) = %v, want %v", tc.name, tc.isVisible, tc.appActive, tc.winKey, got, tc.wantSkip)
 		}
+	}
+}
+
+func TestPopoverOffScreenHealAndSpaceRebind(t *testing.T) {
+	if healVisibleNativePopover(nil) {
+		t.Fatal("expected nil window handle to return false")
+	}
+
+	screens := []rect4{
+		{0, 0, 1440, 900},
+		{1440, 0, 1920, 1080},
+	}
+	visibles := []rect4{
+		{0, 48, 1440, 828},
+		{1440, 0, 1920, 1055},
+	}
+
+	// Already on primary screen -> unchanged.
+	onPrimary := rect4{1000, 380, 372, 480}
+	got, healed := probeHealFrame(onPrimary, screens, visibles, 1200, 890)
+	if healed || got != onPrimary {
+		t.Fatalf("expected on-primary frame unchanged, got %+v (healed=%v)", got, healed)
+	}
+
+	// Already on secondary screen -> unchanged.
+	onSecondary := rect4{2800, 500, 372, 480}
+	got, healed = probeHealFrame(onSecondary, screens, visibles, 3000, 1070)
+	if healed || got != onSecondary {
+		t.Fatalf("expected on-secondary frame unchanged, got %+v (healed=%v)", got, healed)
+	}
+
+	// Disconnected third monitor -> pulled onto cursor's secondary screen below menu bar.
+	disconnected := rect4{4200, 400, 372, 480}
+	got, healed = probeHealFrame(disconnected, screens, visibles, 3100, 1072)
+	if !healed {
+		t.Fatal("expected off-screen popover frame to be healed")
+	}
+	if got.x < visibles[1].x || got.x+got.w > visibles[1].x+visibles[1].w {
+		t.Fatalf("expected healed x within secondary visibleFrame, got %+v", got)
+	}
+	if got.y < visibles[1].y || got.y+got.h > visibles[1].y+visibles[1].h {
+		t.Fatalf("expected healed y within secondary visibleFrame, got %+v", got)
+	}
+
+	// Barely peeking (<48pt visible) -> pulled back onto primary screen.
+	peeking := rect4{-360, 380, 372, 480}
+	got, healed = probeHealFrame(peeking, screens, visibles, 1200, 890)
+	if !healed {
+		t.Fatal("expected barely-visible peeking popover to be healed")
+	}
+	if got.x < visibles[0].x || got.x+got.w > visibles[0].x+visibles[0].w {
+		t.Fatalf("expected healed x within primary visibleFrame, got %+v", got)
+	}
+
+	// Empty screen list -> no-op.
+	got, healed = probeHealFrame(disconnected, nil, nil, 0, 0)
+	if healed || got != disconnected {
+		t.Fatalf("expected empty screen list to leave frame unchanged, got %+v (healed=%v)", got, healed)
+	}
+
+	// Real NSWindow Space rebind must not throw and must preserve canonical collectionBehavior.
+	var rebindOK, hasStationary bool
+	runOnMainThread(func() {
+		rebindOK, hasStationary = probeSpaceRebindPreservesBehavior()
+	})
+	if !rebindOK {
+		t.Fatal("expected Space rebind to restore canonical popover collectionBehavior")
+	}
+	if hasStationary {
+		t.Fatal("expected Space rebind never to re-introduce Stationary")
 	}
 }
