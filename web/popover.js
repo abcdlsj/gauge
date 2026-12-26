@@ -537,9 +537,17 @@ function render(overview) {
   syncScrollDepth();
 }
 
+// load() runs from the 20 s tick, fast polls, settleHome and syncOnShow at
+// once; only paint a response newer than the one on screen.
+let loadSeq = 0;
+let paintedSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   try {
-    render(await api('/api/overview'));
+    const ov = await api('/api/overview');
+    if (seq < paintedSeq) return;
+    paintedSeq = seq;
+    render(ov);
   } catch {
     /* keep the last paint; the next tick retries */
   }
@@ -958,9 +966,15 @@ function scheduleUpdatePoll(fast) {
   updatePollTimer = setTimeout(pollUpdate, fast ? 450 : 60000);
 }
 
+// Bumped whenever the update state changes on our side (Apply). A poll that
+// left before that must not repaint "available" or reschedule the slow timer.
+let updateStateEpoch = 0;
+
 async function pollUpdate() {
+  const epoch = updateStateEpoch;
   try {
     const u = await api('/api/update');
+    if (epoch !== updateStateEpoch) return;
     updateState = u;
     renderUpdatePill(u);
     // Settings > About renders its own action for the same status; the header
@@ -980,7 +994,7 @@ async function pollUpdate() {
     const busy = u && (u.state === 'downloading' || u.state === 'verifying' || u.state === 'installing');
     scheduleUpdatePoll(busy);
   } catch {
-    scheduleUpdatePoll(false);
+    if (epoch === updateStateEpoch) scheduleUpdatePoll(false);
   }
 }
 
@@ -1044,7 +1058,9 @@ async function activateUpdate() {
   try {
     lastUpdateErr = '';
     updateClickedAt = Date.now();
+    updateStateEpoch++;
     const next = await api('/api/update/apply', { method: 'POST' });
+    updateStateEpoch++;
     updateState = next;
     renderUpdatePill(next);
     settingsUI.setUpdateState(next);

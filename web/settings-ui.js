@@ -169,13 +169,23 @@
       }
     }, true);
 
+    // Layout edits (visibility checkboxes, reorder arrows) apply locally first.
+    // A save or reload that started before the latest edit must not paint the
+    // older layout over it, so both compare against this counter.
+    let layoutEdits = 0;
+    let loadSeq = 0;
+
     async function load() {
+      const seq = ++loadSeq;
+      const editsAtStart = layoutEdits;
       const [settings, ov, upd] = await Promise.all([
         api('/api/settings'),
         api('/api/overview').catch(() => null),
         api('/api/update').catch(() => null),
       ]);
+      if (seq !== loadSeq) return;
       sections = settings.sections || [];
+      if (ov && overview && editsAtStart !== layoutEdits) ov.layout = overview.layout;
       overview = ov;
       appVersion = (upd && upd.current) || '';
       appUpdate = upd || null;
@@ -1848,6 +1858,7 @@
     }
 
     async function saveLayout() {
+      const edit = ++layoutEdits;
       const body = {
         groups: layoutGroups().map((g) => ({
           id: g.id,
@@ -1857,7 +1868,7 @@
       };
       try {
         const res = await api('/api/display', { method: 'PUT', body: JSON.stringify(body) });
-        if (overview && res && res.layout) overview.layout = res.layout;
+        if (overview && res && res.layout && edit === layoutEdits) overview.layout = res.layout;
         if (opts.onSaved) opts.onSaved();
         return true;
       } catch (err) {
