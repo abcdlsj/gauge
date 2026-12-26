@@ -226,7 +226,7 @@ function staleReason(cards, runs) {
     if (!isStaleCard(sn) || seen.has(sn.provider)) continue;
     seen.add(sn.provider);
     if (isAutoCookiePause(sn, runs)) {
-      parts.push('Waiting on Chrome Google cookie · auto-refreshes when Chrome visits Google');
+      parts.push('Waiting for Chrome to renew your Google sign-in · open Gmail in Chrome to speed it up');
       continue;
     }
     allAutoCookie = false;
@@ -683,7 +683,7 @@ function refreshSummaryToast(runs) {
   if (ok === 0 && failed === 0 && cookiePaused === 0 && cooldown > 0) return 'Recently refreshed · try in a moment';
   if (failed > 0 && ok > 0) return `Updated · ${failed} ${failed === 1 ? 'source' : 'sources'} stale`;
   if (failed > 0) return 'Still failing — click stale to check settings';
-  if (cookiePaused > 0) return 'Refreshed · waiting on Chrome cookie';
+  if (cookiePaused > 0) return 'Refreshed · still waiting on Chrome sign-in';
   return 'Refreshed';
 }
 

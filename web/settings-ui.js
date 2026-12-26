@@ -1069,7 +1069,7 @@
     function healthMessage(r) {
       if (!BROKEN.includes(r.status)) return '';
       if (isAutoCookiePause(r)) {
-        const text = 'Waiting for Chrome to refresh your Google session — open any Google page in Chrome.';
+        const text = 'Waiting for Chrome to renew your Google sign-in. Open Gmail in Chrome to speed it up.';
         return `<span class="sx-health-msg" title="${esc(text)}">${esc(text)}</span>`;
       }
       if (!r.error) return '';
@@ -1093,7 +1093,7 @@
         const when = r.last_run ? fmtAgo(r.last_run) : (STATE_TEXT[r.status] || '');
         const fixLabel = r.provider === 'antigravity' && r.status === 'unconfigured' && ideOffline() ? 'Sign in' : FIX_TEXT[r.status];
         const right = autoCookie
-          ? '<span class="sx-health-time">Auto-recovers</span>'
+          ? '<span class="sx-health-time">Waiting on Chrome</span>'
           : broken && activeTab !== 'config'
             ? `<button class="sx-health-fix is-${esc(r.status)}" type="button" data-detail-tab="config">${fixLabel}</button>`
             : `<span class="sx-health-time">${esc(r.status === 'running' ? 'Syncing' : when)}</span>`;
@@ -1917,9 +1917,14 @@
       const results = await Promise.all(names.map((n) =>
         api(`/api/refresh/${encodeURIComponent(n)}`, { method: 'POST' }).catch((err) => ({ error: err.message }))));
       const bad = results.find((r) => r && r.error);
-      toast(bad ? (bad.error === 'cooldown' ? 'Recently refreshed; try in a moment' : 'Still failing; check status') : 'Refreshed');
       if (opts.onSaved) opts.onSaved();
       await reloadSection();
+      // A Chrome session that is still waiting is expected, not a failure.
+      const waiting = bad && bad.error !== 'cooldown'
+        && runsForProviders(names).filter((r) => BROKEN.includes(r.status)).every(isAutoCookiePause);
+      toast(!bad ? 'Refreshed'
+        : bad.error === 'cooldown' ? 'Recently refreshed; try in a moment'
+          : waiting ? 'Still waiting on Chrome sign-in' : 'Still failing; check status');
     }
 
     async function refreshCurrent() {
